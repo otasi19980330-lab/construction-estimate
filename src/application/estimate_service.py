@@ -1,3 +1,4 @@
+from decimal import Decimal
 from copy import deepcopy
 from src.domain.defaults import (
     create_default_coefficients,
@@ -19,7 +20,11 @@ from src.domain.validator import (
     validate_cost_rates,
     validate_estimate_inputs
 )
-from src.domain.calculator import calculate_estimate
+from src.domain.calculator import (
+    calculate_estimate,
+    calculate_total_area
+)
+
 
 class EstimateService:
 
@@ -119,3 +124,9 @@ class EstimateService:
             and self._building is not None
             and self._result is not None
         )
+
+    def get_total_area(self) -> Decimal:
+        if self._building is None:
+            raise ValueError("建物情報が登録されていません。")
+
+        return calculate_total_area(self._building)

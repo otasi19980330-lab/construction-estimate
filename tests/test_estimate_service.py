@@ -603,6 +603,26 @@ class TestEstimateService(unittest.TestCase):
         self.assertEqual(self.service.status, CalculationStatus.CALCULATED)
         self.assertTrue(self.service.can_export_excel())
 
+    def test_get_total_area(self) -> None:
+        building = BuildingInfo(
+            name="RC",
+            floor_areas={
+                1: Decimal("200"),
+                2: Decimal("180"),
+                3: Decimal("150")
+            }
+        )
+
+        self.service.set_building(building)
+
+        result = self.service.get_total_area()
+
+        self.assertEqual(result, Decimal("530"))
+
+    def test_get_total_area_without_building(self) -> None:
+        with self.assertRaisesRegex(ValueError, "登録されていません"):
+            self.service.get_total_area()
+
 if __name__ == "__main__":
 
     unittest.main()

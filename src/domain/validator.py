@@ -47,28 +47,29 @@ def validate_decimal_places(
     if value.as_tuple().exponent < -max_places:
         raise ValueError(f"{field_name}は小数点以下{max_places}桁以内で入力してください")
 
+def validate_floor_count(floor_count: int) -> None:
+    if type(floor_count) is not int:
+        raise ValueError("階数は整数で入力してください。")
+    if floor_count < 1:
+        raise ValueError("階数は1以上で入力してください。")
+    if floor_count > 100:
+        raise ValueError("階数は100以下で入力してください。")
 
-def validate_building_info(
-    building: BuildingInfo
-) -> None:
+def validate_building_info(building: BuildingInfo) -> None:
     if not isinstance(building, BuildingInfo):
-        raise ValueError("建物情報はBuildingInfo型で指定してください")
+        raise ValueError("BuildingInfo型で入力してください")
     if not isinstance(building.name, str):
-        raise ValueError(f"建物名はstr型で入力してください")
-    if building.name.strip() == "":
-        raise ValueError(f"建物名は空白としないでください")
+        raise ValueError("建物名称はstr型で入力してください")
+    if not building.name.strip():
+        raise ValueError("建物名称を空白にすることはできません")
     if not isinstance(building.floor_areas, dict):
-        raise ValueError(f"階数と床面積はdict型で入力してください")
-    if building.floor_count < 1:
-        raise ValueError(f"階数は1以上の値を入力してください")
-    if building.floor_count > 100:
-        raise ValueError(f"階数は100以下の値を入力してください")
+        raise ValueError("床面積はdict型で入力してください")
+    floors = building.floor_count
+    validate_floor_count(floors)
 
     for floor in building.floor_areas.keys():
         if type(floor) is not int:
             raise ValueError("階番号は整数で入力してください")
-
-    floors = building.floor_count
     expected_floors = set(range(1, floors + 1))
     actual_floors = set(building.floor_areas.keys())
 
@@ -76,18 +77,19 @@ def validate_building_info(
         raise ValueError("階番号は1階から連続して入力してください")
 
     for floor, area in building.floor_areas.items():
-        validate_decimal_range(
-            area,
-            f"{floor}階の床面積",
-            Decimal("0.01"),
-            Decimal("1000000")
-        )
-
-        validate_decimal_places(
-            area,
-            f"{floor}階の床面積",
-            2
-        )
+        validate_floor_area(floor, area)
+def validate_floor_area(floor: int, area: Decimal) -> None:
+    validate_decimal_range(
+        area,
+        f"{floor}階の床面積",
+        Decimal("0.01"),
+        Decimal("1000000")
+    )
+    validate_decimal_places(
+        area,
+        f"{floor}階の床面積",
+        2
+    )
     
 def validate_quantity_coefficients(
     coefficients: QuantityCoefficients
