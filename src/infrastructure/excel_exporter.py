@@ -15,6 +15,19 @@ from src.domain.models import (
     EstimateResult
 )
 from src.exceptions import ExcelPrecisionError
+from src.domain.defaults import (
+    SYSTEM_VERSION,
+    STRUCTURE_TYPE,
+    ESTIMATE_SCOPE,
+    EXCLUDED_SCOPE,
+    COEFFICIENT_BASIS,
+    UNIT_PRICE_BASIS,
+    UNIT_PRICE_SCOPE,
+    OVERHEAD_RATE_BASIS,
+    PRIMARY_COST_BASIS,
+    SUPPLEMENTARY_COST_BASIS,
+    ESTIMATE_NOTICE,
+)
 
 
 class ExcelExporter:
@@ -138,6 +151,59 @@ class ExcelExporter:
         for column, width in widths.items():
             ws.column_dimensions[column].width = width
 
+    def append_notes(
+        self,
+        ws: Worksheet,
+        last_column: int,
+        title: str,
+        notes: list[str]
+    ) -> None:
+
+        header_row = ws.max_row + 2
+
+        ws.merge_cells(
+            start_row=header_row,
+            start_column=1,
+            end_row=header_row,
+            end_column=last_column
+        )
+
+        ws.cell(
+            row=header_row,
+            column=1,
+            value=title
+        )
+
+        self.style_header(
+            ws,
+            header_row,
+            last_column
+        )
+
+        for row_number, note in enumerate(
+            notes,
+            start=header_row + 1
+        ):
+            ws.merge_cells(
+                start_row=row_number,
+                start_column=1,
+                end_row=row_number,
+                end_column=last_column
+            )
+
+            cell = ws.cell(
+                row=row_number,
+                column=1,
+                value=note
+            )
+
+            cell.alignment = Alignment(
+                vertical="center",
+                wrap_text=True
+            )
+
+            ws.row_dimensions[row_number].height = 36
+
     def write_building_sheet(
         self,
         ws: Worksheet,
@@ -195,6 +261,19 @@ class ExcelExporter:
         self.set_column_widths(
             ws,
             {"A": 22, "B": 32, "C": 12}
+        )
+
+        self.append_notes(
+            ws,
+            3,
+            "算定条件・システム情報",
+            [
+                f"構造形式：{STRUCTURE_TYPE}",
+                f"システムバージョン：{SYSTEM_VERSION}",
+                f"算定対象：{ESTIMATE_SCOPE}",
+                EXCLUDED_SCOPE,
+                ESTIMATE_NOTICE,
+            ]
         )
 
     def write_quantity_sheet(
@@ -293,6 +372,16 @@ class ExcelExporter:
                 "D": 20,
                 "E": 12
             }
+        )
+
+        self.append_notes(
+            ws,
+            5,
+            "数量係数の設定根拠",
+            [
+                COEFFICIENT_BASIS,
+                "初期設定値は利用者が変更できます。",
+            ]
         )
 
     def write_estimate_sheet(
@@ -482,6 +571,19 @@ class ExcelExporter:
                 "D": 20,
                 "E": 24
             }
+        )
+        self.append_notes(
+            ws,
+            5,
+            "設定根拠・評価指標",
+            [
+                UNIT_PRICE_BASIS,
+                UNIT_PRICE_SCOPE,
+                OVERHEAD_RATE_BASIS,
+                PRIMARY_COST_BASIS,
+                SUPPLEMENTARY_COST_BASIS,
+                ESTIMATE_NOTICE,
+            ]
         )
 
     def save_workbook_safely(

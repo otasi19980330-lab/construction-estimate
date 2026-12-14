@@ -10,6 +10,13 @@ from src.application.estimate_service import EstimateService
 from src.presentation.cli import EstimateCLI
 from src.domain.models import BuildingInfo, CalculationStatus
 from src.exceptions import ExcelPrecisionError
+from src.domain.defaults import (
+    SYSTEM_VERSION,
+    COEFFICIENT_BASIS,
+    UNIT_PRICE_BASIS,
+    UNIT_PRICE_SCOPE,
+    OVERHEAD_RATE_BASIS,
+)
 
 
 class TestEstimateCLI(unittest.TestCase):
@@ -377,6 +384,36 @@ class TestEstimateCLI(unittest.TestCase):
                 cli._service.status,
                 CalculationStatus.CALCULATED
             )
+
+    def test_main_menu_displays_version(self):
+        cli = EstimateCLI(EstimateService())
+        output = StringIO()
+
+        with redirect_stdout(output):
+            cli.show_main_menu()
+
+        self.assertIn(
+            f"Version {SYSTEM_VERSION}",
+            output.getvalue()
+        )
+
+    def test_settings_displays_basis(self):
+        cli = EstimateCLI(EstimateService())
+        output = StringIO()
+
+        with redirect_stdout(output):
+            cli.show_settings()
+
+        text = output.getvalue()
+
+        for expected in (
+            COEFFICIENT_BASIS,
+            UNIT_PRICE_BASIS,
+            UNIT_PRICE_SCOPE,
+            OVERHEAD_RATE_BASIS,
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, text)
 
 if __name__ == "__main__":
     unittest.main()

@@ -14,6 +14,19 @@ from src.domain.models import (
     BuildingInfo,
     CalculationStatus
 )
+from src.domain.defaults import (
+    SYSTEM_VERSION,
+    ESTIMATE_SCOPE,
+    EXCLUDED_SCOPE,
+    COEFFICIENT_BASIS,
+    UNIT_PRICE_BASIS,
+    UNIT_PRICE_SCOPE,
+    OVERHEAD_RATE_BASIS,
+    PRIMARY_COST_BASIS,
+    SUPPLEMENTARY_COST_BASIS,
+    ESTIMATE_NOTICE,
+)
+
 
 class EstimateCLI:
 
@@ -23,7 +36,7 @@ class EstimateCLI:
     def show_main_menu(self) -> None:
         print("=" * 45)
         print("建築概算数量・見積書自動作成システム")
-        print("Version 1.0")
+        print(f"Version {SYSTEM_VERSION}")
         print("=" * 45)
         print(f"\n現在の状態：{self._service.status.value}\n")
 
@@ -367,8 +380,16 @@ class EstimateCLI:
         print("\n【諸経費・税率】")
         print(f"諸経費率    ：{rates.overhead_rate:f} %")
         print(f"消費税率    ：{rates.tax_rate:f} %")
-        print("\n※ 初期単価は概算計算用の仮設定値です。")
+        self.show_setting_basis()
         print("=" * 45)
+
+    def show_setting_basis(self) -> None:
+        print("\n【設定根拠】")
+        print(COEFFICIENT_BASIS)
+        print(UNIT_PRICE_BASIS)
+        print(UNIT_PRICE_SCOPE)
+        print(OVERHEAD_RATE_BASIS)
+        print("初期設定値は利用者が変更できます。")
 
     def input_validated_decimal(
         self,
@@ -624,12 +645,17 @@ class EstimateCLI:
         print("諸経費＝直接工事費×諸経費率÷100")
         print("消費税＝税抜工事費×消費税率÷100")
         print("面積当たり直接工事費＝直接工事費÷延べ床面積")
-        print("\n【注意事項】")
-        print("本結果はRC造地上部分の概算値です。")
-        print("基礎・杭・仕上げ・設備工事等は含みません。")
-        print("初期単価は概算計算用の仮設定値です。")
-        print("実際の工事費を保証するものではありません。")
-        print("=" * 45)
+
+        self.show_setting_basis()
+
+        print("\n【評価指標】")
+        print(PRIMARY_COST_BASIS)
+        print(SUPPLEMENTARY_COST_BASIS)
+
+        print("\n【算定範囲・注意事項】")
+        print(f"算定対象：{ESTIMATE_SCOPE}")
+        print(EXCLUDED_SCOPE)
+        print(ESTIMATE_NOTICE)
 
     def export_excel(self) -> None:
         print("=" * 45)

@@ -4,13 +4,25 @@ from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
-
 from openpyxl import load_workbook
-
 from src.application.estimate_service import EstimateService
 from src.domain.models import BuildingInfo, CalculationStatus
 from src.infrastructure.excel_exporter import ExcelExporter
 from src.exceptions import ExcelPrecisionError
+from src.domain.defaults import (
+    SYSTEM_VERSION,
+    STRUCTURE_TYPE,
+    ESTIMATE_SCOPE,
+    EXCLUDED_SCOPE,
+    COEFFICIENT_BASIS,
+    UNIT_PRICE_BASIS,
+    UNIT_PRICE_SCOPE,
+    OVERHEAD_RATE_BASIS,
+    PRIMARY_COST_BASIS,
+    SUPPLEMENTARY_COST_BASIS,
+    ESTIMATE_NOTICE,
+)
+
 
 class TestExcelExporter(unittest.TestCase):
 
@@ -699,6 +711,70 @@ class TestExcelExporter(unittest.TestCase):
 
         finally:
             wb.close()
+
+    def test_export_contains_estimate_basis(self):
+        service = EstimateService()
+
+        service.set_building(
+            BuildingInfo(
+                name="説明情報確認用建物",
+                floor_areas={
+                    1: Decimal("200"),
+                    2: Decimal("200"),
+                }
+            )
+        )
+
+        service.calculate()
+
+        with TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "estimate.xlsx"
+
+            service.export_excel(path)
+
+            wb = load_workbook(path)
+
+            try:
+                expected_notes = {
+                    "建物情報": [
+                        f"構造形式：{STRUCTURE_TYPE}",
+                        f"システムバージョン：{SYSTEM_VERSION}",
+                        f"算定対象：{ESTIMATE_SCOPE}",
+                        EXCLUDED_SCOPE,
+                        ESTIMATE_NOTICE,
+                    ],
+                    "数量表": [
+                        COEFFICIENT_BASIS,
+                    ],
+                    "見積書": [
+                        UNIT_PRICE_BASIS,
+                        UNIT_PRICE_SCOPE,
+                        OVERHEAD_RATE_BASIS,
+                        PRIMARY_COST_BASIS,
+                        SUPPLEMENTARY_COST_BASIS,
+                        ESTIMATE_NOTICE,
+                    ],
+                }
+
+                for sheet_name, notes in expected_notes.items():
+                    ws = wb[sheet_name]
+
+                    values = [
+                        cell.value
+                        for row in ws.iter_rows()
+                        for cell in row
+                    ]
+
+                    for note in notes:
+                        with self.subTest(
+                            sheet=sheet_name,
+                            note=note
+                        ):
+                            self.assertIn(note, values)
+
+            finally:
+                wb.close()
+
 
 if __name__ == "__main__":
     unittest.main()
