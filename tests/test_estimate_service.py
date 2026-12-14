@@ -32,9 +32,9 @@ class TestEstimateService(unittest.TestCase):
         self.assertEqual(self.service.coefficients.concrete, Decimal("0.6"))
         self.assertEqual(self.service.coefficients.rebar, Decimal("150"))
         self.assertEqual(self.service.coefficients.formwork, Decimal("3.5"))
-        self.assertEqual(self.service.prices.concrete, Decimal("20000"))
-        self.assertEqual(self.service.prices.rebar, Decimal("150000"))
-        self.assertEqual(self.service.prices.formwork, Decimal("7000"))
+        self.assertEqual(self.service.prices.concrete, Decimal("35000"))
+        self.assertEqual(self.service.prices.rebar, Decimal("300000"))
+        self.assertEqual(self.service.prices.formwork, Decimal("17000"))
         self.assertEqual(self.service.rates.overhead_rate, Decimal("0"))
         self.assertEqual(self.service.rates.tax_rate, Decimal("10"))
 
@@ -205,13 +205,13 @@ class TestEstimateService(unittest.TestCase):
         self.assertEqual(self.service.status, CalculationStatus.CALCULATED)
         new_prices = UnitPrices(
             Decimal("25000"),
-            Decimal("150000"),
-            Decimal("7000")
+            Decimal("300000"),
+            Decimal("17000")
         )
         self.service.set_unit_prices(new_prices)
         self.assertEqual(self.service.prices.concrete, Decimal("25000"))
-        self.assertEqual(self.service.prices.rebar, Decimal("150000"))
-        self.assertEqual(self.service.prices.formwork, Decimal("7000"))
+        self.assertEqual(self.service.prices.rebar, Decimal("300000"))
+        self.assertEqual(self.service.prices.formwork, Decimal("17000"))
         self.assertEqual(self.service.status, CalculationStatus.RECALCULATION_REQUIRED)
 
     def test_same_unit_prices(self):
@@ -223,14 +223,14 @@ class TestEstimateService(unittest.TestCase):
         self.service.calculate()
         self.assertEqual(self.service.status, CalculationStatus.CALCULATED)
         new_prices = UnitPrices(
-            Decimal("20000"),
-            Decimal("150000"),
-            Decimal("7000")
+            Decimal("35000"),
+            Decimal("300000"),
+            Decimal("17000")
         )
         self.service.set_unit_prices(new_prices)
-        self.assertEqual(self.service.prices.concrete, Decimal("20000"))
-        self.assertEqual(self.service.prices.rebar, Decimal("150000"))
-        self.assertEqual(self.service.prices.formwork, Decimal("7000"))
+        self.assertEqual(self.service.prices.concrete, Decimal("35000"))
+        self.assertEqual(self.service.prices.rebar, Decimal("300000"))
+        self.assertEqual(self.service.prices.formwork, Decimal("17000"))
         self.assertEqual(self.service.status, CalculationStatus.CALCULATED)
 
     def test_invalid_unit_prices(self):
@@ -248,23 +248,23 @@ class TestEstimateService(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "以上の"):
             self.service.set_unit_prices(new_prices)
-        self.assertEqual(self.service.prices.concrete, Decimal("20000"))
-        self.assertEqual(self.service.prices.rebar, Decimal("150000"))
-        self.assertEqual(self.service.prices.formwork, Decimal("7000"))
+        self.assertEqual(self.service.prices.concrete, Decimal("35000"))
+        self.assertEqual(self.service.prices.rebar, Decimal("300000"))
+        self.assertEqual(self.service.prices.formwork, Decimal("17000"))
         self.assertEqual(self.service.status, CalculationStatus.CALCULATED)
 
     def test_unit_prices_input_protection(self):
         new_prices = UnitPrices(
             Decimal("25000"),
-            Decimal("150000"),
-            Decimal("7000")
+            Decimal("300000"),
+            Decimal("17000")
         )
         self.service.set_unit_prices(new_prices)
         new_prices.concrete = Decimal("30000")
         self.assertEqual(new_prices.concrete, Decimal("30000"))
         self.assertEqual(self.service.prices.concrete, Decimal("25000"))
-        self.assertEqual(self.service.prices.rebar, Decimal("150000"))
-        self.assertEqual(self.service.prices.formwork, Decimal("7000"))
+        self.assertEqual(self.service.prices.rebar, Decimal("300000"))
+        self.assertEqual(self.service.prices.formwork, Decimal("17000"))
 
     def test_set_cost_rates(self):
         building = BuildingInfo(
@@ -340,15 +340,15 @@ class TestEstimateService(unittest.TestCase):
         self.assertEqual(result.concrete_volume, Decimal("600"))
         self.assertEqual(result.rebar_weight, Decimal("90"))
         self.assertEqual(result.formwork_area, Decimal("3500"))
-        self.assertEqual(result.concrete_cost, Decimal("12000000"))
-        self.assertEqual(result.rebar_cost, Decimal("13500000"))
-        self.assertEqual(result.formwork_cost, Decimal("24500000"))
-        self.assertEqual(result.direct_cost, Decimal("50000000"))
+        self.assertEqual(result.concrete_cost, Decimal("21000000"))
+        self.assertEqual(result.rebar_cost, Decimal("27000000"))
+        self.assertEqual(result.formwork_cost, Decimal("59500000"))
+        self.assertEqual(result.direct_cost, Decimal("107500000"))
         self.assertEqual(result.overhead_cost, Decimal("0"))
-        self.assertEqual(result.subtotal, Decimal("50000000"))
-        self.assertEqual(result.tax_amount, Decimal("5000000"))
-        self.assertEqual(result.total_cost, Decimal("55000000"))
-        self.assertEqual(result.cost_per_area, Decimal("50000"))
+        self.assertEqual(result.subtotal, Decimal("107500000"))
+        self.assertEqual(result.tax_amount, Decimal("10750000"))
+        self.assertEqual(result.total_cost, Decimal("118250000"))
+        self.assertEqual(result.cost_per_area, Decimal("107500"))
         self.assertIsInstance(result, EstimateResult)
         self.assertEqual(self.service.status, CalculationStatus.CALCULATED)
 
@@ -373,7 +373,7 @@ class TestEstimateService(unittest.TestCase):
         self.service.set_building(building)
         result = self.service.calculate()
         self.assertEqual(result.concrete_volume, Decimal("600"))
-        self.assertEqual(result.total_cost, Decimal("55000000"))
+        self.assertEqual(result.total_cost, Decimal("118250000"))
         self.assertEqual(self.service.status, CalculationStatus.CALCULATED)
         new_coefficients = QuantityCoefficients(
             Decimal("0.8"),
@@ -387,15 +387,15 @@ class TestEstimateService(unittest.TestCase):
         self.assertEqual(new_result.concrete_volume, Decimal("800"))
         self.assertEqual(new_result.rebar_weight, Decimal("120"))
         self.assertEqual(new_result.formwork_area, Decimal("3500"))
-        self.assertEqual(new_result.concrete_cost, Decimal("16000000"))
-        self.assertEqual(new_result.rebar_cost, Decimal("18000000"))
-        self.assertEqual(new_result.formwork_cost, Decimal("24500000"))
-        self.assertEqual(new_result.direct_cost, Decimal("58500000"))
+        self.assertEqual(new_result.concrete_cost, Decimal("28000000"))
+        self.assertEqual(new_result.rebar_cost, Decimal("36000000"))
+        self.assertEqual(new_result.formwork_cost, Decimal("59500000"))
+        self.assertEqual(new_result.direct_cost, Decimal("123500000"))
         self.assertEqual(new_result.overhead_cost, Decimal("0"))
-        self.assertEqual(new_result.subtotal, Decimal("58500000"))
-        self.assertEqual(new_result.tax_amount, Decimal("5850000"))
-        self.assertEqual(new_result.total_cost, Decimal("64350000"))
-        self.assertEqual(new_result.cost_per_area, Decimal("58500"))
+        self.assertEqual(new_result.subtotal, Decimal("123500000"))
+        self.assertEqual(new_result.tax_amount, Decimal("12350000"))
+        self.assertEqual(new_result.total_cost, Decimal("135850000"))
+        self.assertEqual(new_result.cost_per_area, Decimal("123500"))
         self.assertNotEqual(result, new_result)
         self.assertEqual(new_result, self.service.result)
         self.assertIsInstance(new_result, EstimateResult)
@@ -409,7 +409,7 @@ class TestEstimateService(unittest.TestCase):
         self.service.set_building(building)
         result = self.service.calculate()
         self.assertEqual(result.concrete_volume, Decimal("600"))
-        self.assertEqual(result.total_cost, Decimal("55000000"))
+        self.assertEqual(result.total_cost, Decimal("118250000"))
         self.assertEqual(self.service.status, CalculationStatus.CALCULATED)
         new_coefficients = QuantityCoefficients(
             Decimal("0.8"),
@@ -422,15 +422,15 @@ class TestEstimateService(unittest.TestCase):
         self.assertEqual(result.concrete_volume, Decimal("600"))
         self.assertEqual(result.rebar_weight, Decimal("90"))
         self.assertEqual(result.formwork_area, Decimal("3500"))
-        self.assertEqual(result.concrete_cost, Decimal("12000000"))
-        self.assertEqual(result.rebar_cost, Decimal("13500000"))
-        self.assertEqual(result.formwork_cost, Decimal("24500000"))
-        self.assertEqual(result.direct_cost, Decimal("50000000"))
+        self.assertEqual(result.concrete_cost, Decimal("21000000"))
+        self.assertEqual(result.rebar_cost, Decimal("27000000"))
+        self.assertEqual(result.formwork_cost, Decimal("59500000"))
+        self.assertEqual(result.direct_cost, Decimal("107500000"))
         self.assertEqual(result.overhead_cost, Decimal("0"))
-        self.assertEqual(result.subtotal, Decimal("50000000"))
-        self.assertEqual(result.tax_amount, Decimal("5000000"))
-        self.assertEqual(result.total_cost, Decimal("55000000"))
-        self.assertEqual(result.cost_per_area, Decimal("50000"))
+        self.assertEqual(result.subtotal, Decimal("107500000"))
+        self.assertEqual(result.tax_amount, Decimal("10750000"))
+        self.assertEqual(result.total_cost, Decimal("118250000"))
+        self.assertEqual(result.cost_per_area, Decimal("107500"))
         self.assertEqual(result, self.service.result)
         self.assertIsInstance(result, EstimateResult)
         self.assertEqual(self.service.status, CalculationStatus.RECALCULATION_REQUIRED)
@@ -496,7 +496,7 @@ class TestEstimateService(unittest.TestCase):
         result = self.service.calculate()
         self.assertEqual(self.service.status, CalculationStatus.CALCULATED)
         self.assertIsInstance(self.service.result, EstimateResult)
-        self.assertEqual(self.service.result.total_cost, Decimal("11000000"))
+        self.assertEqual(self.service.result.total_cost, Decimal("23650000"))
 
         with self.assertRaisesRegex(RuntimeError, "テスト用計算エラー"):
             with patch(
@@ -520,7 +520,7 @@ class TestEstimateService(unittest.TestCase):
         self.service.set_building(building)
         result = self.service.calculate()
         self.assertEqual(self.service.status, CalculationStatus.CALCULATED)
-        self.assertEqual(self.service.result.total_cost, Decimal("11000000"))
+        self.assertEqual(self.service.result.total_cost, Decimal("23650000"))
         self.service.set_coefficients(coefficients)
         self.assertEqual(self.service.status, CalculationStatus.RECALCULATION_REQUIRED)
         with self.assertRaisesRegex(RuntimeError, "テスト用計算エラー"):

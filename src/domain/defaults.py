@@ -14,9 +14,9 @@ def create_default_coefficients() -> QuantityCoefficients:
 
 
 def create_default_unit_prices() -> UnitPrices:
-    return UnitPrices(Decimal("20000"),
-        Decimal("150000"),
-        Decimal("7000")
+    return UnitPrices(Decimal("35000"),
+        Decimal("300000"),
+        Decimal("17000")
         )
 
 
