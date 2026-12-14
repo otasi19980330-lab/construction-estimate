@@ -1,9 +1,11 @@
 from decimal import Decimal
+from dataclasses import fields
 from src.domain.models import (
     BuildingInfo,
     QuantityCoefficients,
     UnitPrices,
-    CostRates
+    CostRates,
+    EstimateResult
 )
 
 def validate_decimal(
@@ -225,3 +227,21 @@ def validate_estimate_inputs(
     validate_unit_prices(prices)
     # ④ 経費率の検証
     validate_cost_rates(rates)
+
+# 計算結果の有限性検証
+def validate_estimate_result(
+    result: EstimateResult
+) -> None:
+
+    for field in fields(result):
+        value = getattr(result, field.name)
+
+        if not isinstance(value, Decimal):
+            raise ValueError(
+                f"計算結果の{field.name}がDecimal型ではありません。"
+            )
+
+        if not value.is_finite():
+            raise ValueError(
+                f"計算結果の{field.name}が有限値ではありません。"
+            )

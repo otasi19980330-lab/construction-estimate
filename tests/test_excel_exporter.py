@@ -661,6 +661,44 @@ class TestExcelExporter(unittest.TestCase):
         finally:
             wb.close()
 
+    def test_replace_failure_preserves_file(self) -> None:
+        wb = self.exporter.create_workbook()
+
+        try:
+            with TemporaryDirectory() as temp_dir:
+                path = Path(temp_dir) / "estimate.xlsx"
+                path.write_bytes(b"original data")
+
+                # ファイル置換時にエラーを発生させる
+                with patch(
+                    "src.infrastructure.excel_exporter.os.replace",
+                    side_effect=OSError("テスト用置換エラー")
+                ) as mock_replace:
+
+                    with self.assertRaisesRegex(OSError, "テスト用置換エラー"):
+                        self.exporter.save_workbook_safely(
+                            wb,
+                            path,
+                            overwrite=True
+                        )
+
+                    # 置換処理まで到達したことを確認
+                    mock_replace.assert_called_once()
+
+                # 既存ファイルの内容が保持されていること
+                self.assertEqual(
+                    path.read_bytes(),
+                    b"original data"
+                )
+
+                # 一時ファイルが残っていないこと
+                self.assertEqual(
+                    list(Path(temp_dir).iterdir()),
+                    [path]
+                )
+
+        finally:
+            wb.close()
 
 if __name__ == "__main__":
     unittest.main()

@@ -21,7 +21,8 @@ from src.domain.validator import (
     validate_quantity_coefficients,
     validate_unit_prices,
     validate_cost_rates,
-    validate_estimate_inputs
+    validate_estimate_inputs,
+    validate_estimate_result
 )
 from src.domain.calculator import (
     calculate_estimate,
@@ -112,6 +113,10 @@ class EstimateService:
                 self._prices,
                 self._rates
             )
+
+            # 計算結果の検証
+            validate_estimate_result(new_result)
+
             return_result = deepcopy(new_result)
         except Exception:
             self._mark_as_changed()

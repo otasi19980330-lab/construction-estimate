@@ -3,6 +3,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 from decimal import Decimal
+from dataclasses import replace
 
 from src.domain.models import (
     CalculationStatus,
@@ -724,6 +725,100 @@ class TestEstimateService(unittest.TestCase):
             # エラー解消後に再保存できることを確認
             service.export_excel(path)
             self.assertTrue(path.is_file())
+
+    def test_calculate_rejects_non_finite_result(self):
+        building = BuildingInfo(
+            name="非有限数テスト用建物",
+            floor_areas={1: Decimal("100")}
+        )
+        self.service.set_building(building)
+        normal_result = self.service.calculate()
+
+        for invalid_value in (
+            Decimal("NaN"),
+            Decimal("Infinity"),
+            Decimal("-Infinity")
+        ):
+            with self.subTest(value=invalid_value):
+
+                # 計算済み状態に戻す
+                self.service.calculate()
+
+                # 異常な計算結果を生成
+                invalid_result = replace(
+                    normal_result,
+                    total_cost=invalid_value
+                )
+
+                # 計算処理をモックに置き換える
+                with patch(
+                    "src.application.estimate_service.calculate_estimate",
+                    return_value=invalid_result
+                ):
+                    with self.assertRaisesRegex(ValueError, "有限値"):
+                        self.service.calculate()
+
+                # 状態の確認
+                self.assertEqual(
+                    self.service.status,
+                    CalculationStatus.RECALCULATION_REQUIRED
+                )
+
+                # 以前の正常結果が保持されていること
+                self.assertEqual(
+                    self.service.result,
+                    normal_result
+                )
+
+                # Excel出力不可の確認
+                self.assertFalse(
+                    self.service.can_export_excel()
+                )
+
+    def test_first_calculation_rejects_non_finite_result(self):
+        building = BuildingInfo(
+            name="非有限数テスト用建物",
+            floor_areas={1: Decimal("100")}
+        )
+        self.service.set_building(building)
+
+        # 正常な計算結果を別のサービスで準備
+        reference_service = EstimateService()
+        reference_service.set_building(building)
+        normal_result = reference_service.calculate()
+
+        for invalid_value in (
+            Decimal("NaN"),
+            Decimal("Infinity"),
+            Decimal("-Infinity")
+        ):
+            with self.subTest(value=invalid_value):
+
+                invalid_result = replace(
+                    normal_result,
+                    total_cost=invalid_value
+                )
+
+                with patch(
+                    "src.application.estimate_service.calculate_estimate",
+                    return_value=invalid_result
+                ):
+                    with self.assertRaisesRegex(ValueError, "有限値"):
+                        self.service.calculate()
+
+                # 未計算状態を維持
+                self.assertEqual(
+                    self.service.status,
+                    CalculationStatus.NOT_CALCULATED
+                )
+
+                # 計算結果が保存されていないこと
+                self.assertIsNone(self.service.result)
+
+                # Excel出力不可
+                self.assertFalse(
+                    self.service.can_export_excel()
+                )
 
 if __name__ == "__main__":
 
