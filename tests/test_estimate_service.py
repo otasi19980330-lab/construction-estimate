@@ -1,3 +1,5 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 from decimal import Decimal
@@ -622,6 +624,106 @@ class TestEstimateService(unittest.TestCase):
     def test_get_total_area_without_building(self) -> None:
         with self.assertRaisesRegex(ValueError, "登録されていません"):
             self.service.get_total_area()
+
+    def test_export_excel_not_calculated(self) -> None:
+        service = EstimateService()
+
+        with TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "estimate.xlsx"
+
+            with self.assertRaises(ValueError):
+                service.export_excel(path)
+
+            self.assertFalse(path.exists())
+
+    def test_export_excel_calculated(self) -> None:
+        service = EstimateService()
+
+        building = BuildingInfo(
+            name="RC造事務所",
+            floor_areas={1: Decimal("200")}
+        )
+
+        service.set_building(building)
+        service.calculate()
+
+        with TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "estimate.xlsx"
+
+            service.export_excel(path)
+
+            self.assertTrue(path.is_file())
+
+            self.assertEqual(
+                service.status,
+                CalculationStatus.CALCULATED
+            )
+
+    def test_export_excel_recalculation_required(self) -> None:
+        service = EstimateService()
+
+        building = BuildingInfo(
+            name="RC造事務所",
+            floor_areas={1: Decimal("200")}
+        )
+
+        service.set_building(building)
+        service.calculate()
+
+        rates = service.rates
+        rates.overhead_rate = Decimal("5")
+
+        service.set_cost_rates(rates)
+
+        with TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "estimate.xlsx"
+
+            with self.assertRaises(ValueError):
+                service.export_excel(path)
+
+            self.assertFalse(path.exists())
+
+            self.assertEqual(
+                service.status,
+                CalculationStatus.RECALCULATION_REQUIRED
+            )
+
+    def test_export_failure_preserves_state(self) -> None:
+        service = EstimateService()
+
+        building = BuildingInfo(
+            name="RC造事務所",
+            floor_areas={1: Decimal("200")}
+        )
+
+        service.set_building(building)
+        original_result = service.calculate()
+
+        with TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "estimate.xlsx"
+
+            with patch(
+                "src.application.estimate_service.ExcelExporter.export",
+                side_effect=OSError("テスト用保存エラー")
+            ):
+                with self.assertRaises(OSError):
+                    service.export_excel(path)
+
+            self.assertEqual(
+                service.status,
+                CalculationStatus.CALCULATED
+            )
+
+            self.assertEqual(
+                service.result,
+                original_result
+            )
+
+            self.assertFalse(path.exists())
+
+            # エラー解消後に再保存できることを確認
+            service.export_excel(path)
+            self.assertTrue(path.is_file())
 
 if __name__ == "__main__":
 

@@ -1,6 +1,10 @@
 from openpyxl import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+import os
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from decimal import Decimal
 
 from src.domain.models import (
     BuildingInfo,
@@ -440,9 +444,9 @@ class ExcelExporter:
 
         notes = [
             "金額＝数量 × 単価（円単位に丸め）",
-            "諸経費＝直接工事費 × 諸経費率",
+            "諸経費＝直接工事費 × 諸経費率 ÷ 100",
             "税抜合計＝直接工事費 ＋ 諸経費",
-            "消費税＝税抜合計 × 消費税率",
+            "消費税＝税抜合計 × 消費税率 ÷ 100",
             "税込合計＝税抜合計 ＋ 消費税",
             "平米単価＝直接工事費 ÷ 延べ床面積",
             "対象範囲：RC造の上部構造",
@@ -478,45 +482,211 @@ class ExcelExporter:
             }
         )
 
+    def save_workbook_safely(
+        self,
+        wb: Workbook,
+        path: Path,
+        overwrite: bool = False,
+        expected_stat: os.stat_result | None = None
+    ) -> None:
 
-if __name__ == "__main__":
-    from decimal import Decimal
-    from src.application.estimate_service import EstimateService
+        if path.suffix.lower() != ".xlsx":
+            raise ValueError(
+                "拡張子は.xlsxを指定してください。"
+            )
 
-    service = EstimateService()
+        if not path.parent.is_dir():
+            raise FileNotFoundError(
+                "保存先フォルダが存在しません。"
+            )
 
-    building = BuildingInfo(
-        name="RC造事務所",
-        floor_areas={
-            1: Decimal("200"),
-            2: Decimal("180"),
-            3: Decimal("150")
-        }
-    )
+        if path.is_symlink():
+            raise OSError(
+                "シンボリックリンクは保存先に指定できません。"
+            )
 
-    service.set_building(building)
-    result = service.calculate()
+        if path.exists():
+            if not path.is_file():
+                raise OSError(
+                    "保存先にファイル以外が存在します。"
+                )
 
-    exporter = ExcelExporter()
-    wb = exporter.create_workbook()
+            if not overwrite:
+                raise FileExistsError(
+                    "同名のファイルが既に存在します。"
+                )
 
-    exporter.write_building_sheet(
-        wb["建物情報"],
-        building,
-        result
-    )
-    exporter.write_quantity_sheet(
-        wb["数量表"],
-        service.coefficients,
-        result
-    )
-    exporter.write_estimate_sheet(
-        wb["見積書"],
-        service.prices,
-        service.rates,
-        result
-    )
-    wb.save("test_estimate.xlsx")
-    wb.close()
+            if expected_stat is None:
+                expected_stat = path.stat()
 
-    print("建物情報書を作成しました。")
+        temp_path: Path | None = None
+
+        try:
+            with NamedTemporaryFile(
+                suffix=".xlsx",
+                dir=path.parent,
+                delete=False
+            ) as temp_file:
+
+                temp_path = Path(temp_file.name)
+
+            wb.save(temp_path)
+
+            if overwrite:
+                if path.is_symlink():
+                    raise OSError(
+                        "保存先が変更されました。"
+                    )
+
+                if expected_stat is not None:
+                    if (
+                        not path.is_file()
+                        or self.get_file_signature(path.stat())
+                        != self.get_file_signature(expected_stat)
+                    ):
+                        raise OSError(
+                            "保存先が変更されました。"
+                        )
+
+                    os.replace(temp_path, path)
+
+                else:
+                    os.link(temp_path, path)
+
+            else:
+                os.link(temp_path, path)
+
+        finally:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
+
+    def export(
+        self,
+        building: BuildingInfo,
+        coefficients: QuantityCoefficients,
+        prices: UnitPrices,
+        rates: CostRates,
+        result: EstimateResult,
+        path: Path,
+        overwrite: bool = False,
+        expected_stat: os.stat_result | None = None
+    ) -> None:
+
+        wb = self.create_workbook()
+
+        try:
+            self.write_building_sheet(
+                wb["建物情報"],
+                building,
+                result
+            )
+
+            self.write_quantity_sheet(
+                wb["数量表"],
+                coefficients,
+                result
+            )
+
+            self.write_estimate_sheet(
+                wb["見積書"],
+                prices,
+                rates,
+                result
+            )
+            
+            for ws in wb.worksheets:
+                self.configure_print_settings(ws)
+
+            self.validate_excel_precision(wb)
+
+            self.save_workbook_safely(
+                wb,
+                path,
+                overwrite=overwrite,
+                expected_stat=expected_stat
+            )
+
+        finally:
+            wb.close()
+
+    def validate_excel_precision(self, wb: Workbook) -> None:
+        for ws in wb.worksheets:
+
+            for row in ws.iter_rows():
+
+                for cell in row:
+                    value = cell.value
+
+                    if isinstance(value, bool):
+                        continue
+
+                    if not isinstance(
+                        value, (int, float, Decimal)
+                    ):
+                        continue
+
+                    number = Decimal(str(value))
+
+                    if not number.is_finite():
+                        raise ValueError(
+                            f"{ws.title}の{cell.coordinate}に"
+                            "有限ではない数値があります。"
+                        )
+
+                    digits = "".join(
+                        str(digit)
+                        for digit in number.as_tuple().digits
+                    )
+
+                    significant_digits = len(
+                        digits.rstrip("0")
+                    )
+
+                    if significant_digits > 15:
+                        raise ValueError(
+                            f"{ws.title}の{cell.coordinate}が"
+                            "Excelの数値精度制限を超えています。"
+                        )
+
+    def get_file_signature(
+        self,
+        file_stat: os.stat_result
+    ) -> tuple[int, int, int, int, int]:
+
+        return (
+            file_stat.st_dev,
+            file_stat.st_ino,
+            file_stat.st_size,
+            file_stat.st_mtime_ns,
+            file_stat.st_ctime_ns
+        )
+
+    def configure_print_settings(
+        self,
+        ws: Worksheet
+    ) -> None:
+
+        # 用紙サイズ・印刷方向
+        ws.page_setup.paperSize = ws.PAPERSIZE_A4
+        ws.page_setup.orientation = ws.ORIENTATION_PORTRAIT
+
+        # ページ数に合わせて拡大・縮小
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+
+        ws.page_setup.fitToWidth = 1
+        ws.page_setup.fitToHeight = 0
+
+        # 水平方向の中央配置
+        ws.print_options.horizontalCentered = True
+
+        # 余白設定
+        ws.page_margins.left = 0.3
+        ws.page_margins.right = 0.3
+        ws.page_margins.top = 0.5
+        ws.page_margins.bottom = 0.5
+
+        # 印刷範囲
+        ws.print_area = ws.dimensions
+
+        # グリッド線の非表示
+        ws.sheet_view.showGridLines = False

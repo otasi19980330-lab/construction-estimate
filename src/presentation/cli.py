@@ -1,3 +1,5 @@
+from pathlib import Path
+import os
 from decimal import Decimal, InvalidOperation
 
 from src.domain.validator import (
@@ -232,7 +234,7 @@ class EstimateCLI:
                 return
             try:
                 validate_floor_area(1, area)
-                break  # ④
+                break
             except ValueError as e:
                 print(e)
         for floor in building.floor_areas.keys():
@@ -278,13 +280,13 @@ class EstimateCLI:
                 print("入力中止")
                 return
             try:
-                validate_floor_area(floor, area)  # ⑥
+                validate_floor_area(floor, area)
                 break
             except ValueError as e:
                 print(e)
-        building.floor_areas[floor] = area  # ⑦
+        building.floor_areas[floor] = area
         try:
-            self._service.set_building(building)  # ⑧
+            self._service.set_building(building)
         except ValueError as e:
             print(e)
             return
@@ -627,5 +629,73 @@ class EstimateCLI:
             else:
                 print("Excel出力に必要な情報が不足しています。")
             return
-        print("Excel出力が可能です。")
-        print("ファイル生成・保存機能は実装予定です。")
+        while True:
+
+            path_text = self.input_text(
+                "保存先を入力してください（cancelで中止）："
+            )
+
+            if path_text is None:
+                print("Excel出力を中止しました。")
+                return
+
+            try:
+                path = Path(path_text).expanduser().absolute()
+            except (OSError, ValueError, RuntimeError) as e:
+                print(f"保存先が不正です：{e}")
+                continue
+
+            if path.suffix.lower() != ".xlsx":
+                print("拡張子は.xlsxを指定してください。")
+                continue
+
+            if not path.parent.is_dir():
+                print("保存先フォルダが存在しません。")
+                continue
+
+            if path.is_symlink():
+                print("シンボリックリンクは保存先に指定できません。")
+                continue
+
+            if path.exists() and not path.is_file():
+                print("保存先にファイル以外が存在します。")
+                continue
+
+            overwrite = False
+            original_stat: os.stat_result | None = None
+
+            try:
+                if path.exists():
+
+                    original_stat = path.stat()
+
+                    if not self.input_yes_no(
+                        "同名のファイルが存在します。"
+                        "上書きしますか？（y/n）："
+                    ):
+                        print("Excel出力を中止しました。")
+                        return
+
+                    overwrite = True
+
+                self._service.export_excel(
+                    path,
+                    overwrite=overwrite,
+                    expected_stat=original_stat
+                )
+
+            except PermissionError:
+                print(
+                    "保存できませんでした。"
+                    "Excelファイルが開いていないか、"
+                    "書き込み権限があるか確認してください。"
+                )
+                continue
+
+            except (OSError, ValueError) as e:
+                print(f"Excel出力に失敗しました：{e}")
+                continue
+
+            print("Excel出力が完了しました。")
+            print(f"保存先：{path}")
+            return

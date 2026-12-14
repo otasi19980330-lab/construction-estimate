@@ -1,5 +1,6 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
-
 from decimal import Decimal
 from unittest.mock import patch
 from io import StringIO
@@ -138,24 +139,123 @@ class TestEstimateCLI(unittest.TestCase):
             output.getvalue()
         )
 
+
     def test_export_excel_calculated(self) -> None:
-        building = BuildingInfo(
-            name="RC",
-            floor_areas={1: Decimal("200")}
+        cli = self.prepare_calculated_cli()
+
+        with TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "estimate.xlsx"
+
+            with patch(
+                "builtins.input",
+                return_value=str(path)
+            ):
+                with patch("builtins.print") as mock_print:
+                    cli.export_excel()
+
+            self.assertTrue(path.is_file())
+
+            mock_print.assert_any_call(
+                "Excel出力が完了しました。"
+            )
+
+    def test_export_excel_cancel(self) -> None:
+        cli = self.prepare_calculated_cli()
+
+        with patch(
+            "builtins.input",
+            return_value="cancel"
+        ):
+            with patch("builtins.print") as mock_print:
+                cli.export_excel()
+
+        mock_print.assert_any_call(
+            "Excel出力を中止しました。"
         )
 
-        self.service.set_building(building)
-        self.service.calculate()
+    def test_export_excel_overwrite_rejected(self) -> None:
+        cli = self.prepare_calculated_cli()
 
-        output = StringIO()
+        with TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "estimate.xlsx"
+            path.write_bytes(b"original data")
 
-        with redirect_stdout(output):
-            self.cli.export_excel()
+            with patch(
+                "builtins.input",
+                side_effect=[str(path), "n"]
+            ):
+                with patch("builtins.print") as mock_print:
+                    cli.export_excel()
 
-        self.assertIn(
-            "Excel出力が可能です。",
-            output.getvalue()
-        )
+            self.assertEqual(
+                path.read_bytes(),
+                b"original data"
+            )
+
+            mock_print.assert_any_call(
+                "Excel出力を中止しました。"
+            )
+
+    def test_export_excel_invalid_extension_retry(self) -> None:
+        cli = self.prepare_calculated_cli()
+
+        with TemporaryDirectory() as temp_dir:
+            invalid_path = Path(temp_dir) / "estimate.txt"
+            valid_path = Path(temp_dir) / "estimate.xlsx"
+
+            with patch(
+                "builtins.input",
+                side_effect=[
+                    str(invalid_path),
+                    str(valid_path)
+                ]
+            ):
+                with patch("builtins.print") as mock_print:
+                    cli.export_excel()
+
+            self.assertFalse(invalid_path.exists())
+            self.assertTrue(valid_path.is_file())
+
+            mock_print.assert_any_call(
+                "拡張子は.xlsxを指定してください。"
+            )
+
+    def test_export_excel_permission_error_retry(self) -> None:
+        cli = self.prepare_calculated_cli()
+
+        with TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "estimate.xlsx"
+
+            with patch(
+                "src.application.estimate_service."
+                "EstimateService.export_excel",
+                side_effect=[
+                    PermissionError("テスト用権限エラー"),
+                    None
+                ]
+            ) as mock_export:
+
+                with patch(
+                    "builtins.input",
+                    side_effect=[str(path), str(path)]
+                ):
+                    with patch("builtins.print") as mock_print:
+                        cli.export_excel()
+
+            self.assertEqual(
+                mock_export.call_count,
+                2
+            )
+
+            mock_print.assert_any_call(
+                "保存できませんでした。"
+                "Excelファイルが開いていないか、"
+                "書き込み権限があるか確認してください。"
+            )
+
+            mock_print.assert_any_call(
+                "Excel出力が完了しました。"
+            )
 
     def test_export_excel_recalculation_required(self) -> None:
         building = BuildingInfo(
@@ -179,6 +279,19 @@ class TestEstimateCLI(unittest.TestCase):
             "再計算を実行してください。",
             output.getvalue()
         )
+
+    def prepare_calculated_cli(self):
+        service = EstimateService()
+
+        building = BuildingInfo(
+            name="RC造事務所",
+            floor_areas={1: Decimal("200")}
+        )
+
+        service.set_building(building)
+        service.calculate()
+
+        return EstimateCLI(service)
 
 if __name__ == "__main__":
     unittest.main()

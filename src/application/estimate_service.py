@@ -1,3 +1,6 @@
+import os
+from pathlib import Path
+from src.infrastructure.excel_exporter import ExcelExporter
 from decimal import Decimal
 from copy import deepcopy
 from src.domain.defaults import (
@@ -130,3 +133,28 @@ class EstimateService:
             raise ValueError("建物情報が登録されていません。")
 
         return calculate_total_area(self._building)
+
+    def export_excel(
+        self,
+        path: Path,
+        overwrite: bool = False,
+        expected_stat: os.stat_result | None = None
+    ) -> None:
+
+        if not self.can_export_excel():
+            raise ValueError(
+                "Excel出力には最新の計算結果が必要です。"
+            )
+
+        exporter = ExcelExporter()
+
+        exporter.export(
+            building=self._building,
+            coefficients=self._coefficients,
+            prices=self._prices,
+            rates=self._rates,
+            result=self._result,
+            path=path,
+            overwrite=overwrite,
+            expected_stat=expected_stat
+        )
