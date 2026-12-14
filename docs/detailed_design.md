@@ -454,7 +454,10 @@ flowchart TD
 
 上記の許容範囲はシステム上の暫定的な入力制限であり、建築工事における一般的な数量、単価および経費率の妥当性を保証するものではない。
 
-計算結果の最大値、Decimalの演算精度およびExcelの数値精度との整合性については、後続工程で確認する。
+Excel出力時には、第9.9節に定義する数値精度検証を実施する。
+有効桁数が15桁を超える数値についてはExcel出力を許可しない。
+Decimalの演算精度およびExcelの内部数値表現に関する制約は、
+本システムの制約事項として管理する。
 
 ### 6.4 関数一覧
 
@@ -468,6 +471,8 @@ flowchart TD
 | VAL-006 | validate_unit_prices | 工事単価の検証 |
 | VAL-007 | validate_cost_rates | 経費率の検証 |
 | VAL-008 | validate_estimate_inputs | 計算条件の統合検証 |
+| VAL-009 | validate_floor_count | 階数の検証 |
+| VAL-010 | validate_floor_area | 各階床面積の検証 |
 
 ### 6.5 関数詳細
 
@@ -598,6 +603,30 @@ CostRates型であることを確認し、諸経費率および消費税率の�
 
 いずれかの検証でValueErrorが発生した場合は、後続処理を実行せず、呼び出し元に例外を伝播させる。
 
+#### VAL-009：validate_floor_count
+
+引数：
+
+- floor_count：int
+
+戻り値：None
+
+階数が整数型であり、1〜100階の範囲内であることを確認する。
+bool型は許容しない。
+不正な場合はValueErrorを送出する。
+
+#### VAL-010：validate_floor_area
+
+引数：
+
+- floor：int
+- area：Decimal
+
+戻り値：None
+
+床面積の型、有限性、許容範囲および小数桁数を検証する。
+不正な場合はValueErrorを送出する。
+
 ### 6.6 エラー処理
 
 不正な入力値に対してValueErrorを送出する。
@@ -664,9 +693,10 @@ unittestを使用し、正常系、異常系、境界値および統合検証の
 | APP-007 | 計算処理の呼び出し | 実装済み |
 | APP-008 | 計算結果の管理 | 実装済み |
 | APP-009 | 計算状態の管理 | 実装済み |
-| APP-010 | Excel出力制御 | 出力可否判定のみ実装済み |
+| APP-010 | Excel出力制御 | 実装済み |
 
-実際のExcel出力処理との接続は、インフラストラクチャ層の実装時に行う。
+実際のExcel出力処理はインフラストラクチャ層へ委譲する。
+詳細な連携仕様は第10章に記載する。
 
 ### 7.3 内部属性
 
@@ -701,6 +731,8 @@ unittestを使用し、正常系、異常系、境界値および統合検証の
 | `set_cost_rates` | `CostRates` | `None` | 諸経費率・消費税率の検証・更新 |
 | `calculate` | なし | `EstimateResult` | 入力値検証・計算・結果保存 |
 | `can_export_excel` | なし | `bool` | Excel出力可否の判定 |
+| `get_total_area` | なし | `Decimal` | 延べ床面積の取得 |
+| `export_excel` | `path, overwrite, expected_stat` | `None` | Excel出力処理の呼び出し |
 
 各データ取得処理は、`@property`を使用して実装する。
 
@@ -827,7 +859,11 @@ flowchart TD
 
 また、計算処理および入力値検証を含む全139件の自動テストを実施し、リファクタリング後も全件成功することを確認した。
 
-実際のExcelファイル生成、保存処理およびCLIとの結合については、後続工程で検証する。
+Excel出力機能の実装後、アプリケーション層の自動テストは44件となり、全件成功を確認した。
+
+Excelファイル生成、保存処理およびCLIとの結合についても動作確認を実施した。
+
+詳細なテスト結果はテスト報告書に記載する。
 
 ## 8. プレゼンテーション層詳細設計
 
@@ -931,10 +967,482 @@ CLIを通じて建物情報、床面積、数量係数、単価、諸経費率�
 
 ### 8.9 Excel出力制御
 
-## 9. Excel出力処理設計
+計算済みの場合のみExcel出力を許可する。
 
-（今後作成）
+保存先の入力、上書き確認、出力中止および
+保存失敗時の再入力を制御する。
 
-## 10. エラー処理設計
+実際のExcel生成および保存処理は、
+EstimateServiceを経由してインフラストラクチャ層へ委譲する。
 
-（今後作成）
+詳細な処理仕様は第10.2節に記載する。
+
+## 9. インフラストラクチャ層詳細設計
+
+### 9.1 モジュール概要
+
+| 項目 | 内容 |
+|---|---|
+| モジュール | src/infrastructure/excel_exporter.py |
+| クラス名 | ExcelExporter |
+| 主な責務 | Excelファイルの生成、書式設定、数値精度検証、安全な保存 |
+| 使用ライブラリ | openpyxl、pathlib、tempfile、os、decimal |
+| 依存先 | src/domain/models.py |
+
+ExcelExporterは、アプリケーション層から受け取った建物情報、計算条件および計算結果をExcel形式に変換する。
+
+数量および工事費の再計算、利用者からの入力受付、計算状態の変更は行わない。
+
+### 9.2 メソッド一覧
+
+| メソッド名 | 責務 | 戻り値 |
+|---|---|---|
+| create_workbook | Workbookおよび3シートの生成 | Workbook |
+| style_title | タイトルの書式設定 | None |
+| style_header | 表見出しの書式設定 | None |
+| style_table_border | 表の罫線設定 | None |
+| set_column_widths | 列幅の設定 | None |
+| write_building_sheet | 建物情報シートの作成 | None |
+| write_quantity_sheet | 数量表シートの作成 | None |
+| write_estimate_sheet | 見積書シートの作成 | None |
+| configure_print_settings | 印刷設定 | None |
+| validate_excel_precision | Excel数値精度の検証 | None |
+| get_file_signature | ファイル情報の比較用データ生成 | tuple |
+| save_workbook_safely | 安全なファイル保存 | None |
+| export | Excel出力処理全体の制御 | None |
+
+### 9.3 Workbook生成処理
+
+対象メソッド：create_workbook
+
+処理手順：
+
+1. Workbookインスタンスを生成する。
+2. 初期シートの名称を「建物情報」に変更する。
+3. 「数量表」シートを追加する。
+4. 「見積書」シートを追加する。
+5. Workbookを返却する。
+
+シートの順序は、建物情報、数量表、見積書とする。
+
+### 9.4 共通書式設計
+
+書式に関する設定値をクラス定数として管理する。
+
+| 定数名 | 設定値 | 用途 |
+|---|---|---|
+| TITLE_COLOR | 17365D | タイトル背景色 |
+| HEADER_COLOR | DCE6F1 | 見出し背景色 |
+| BORDER_COLOR | B7C9DB | 罫線色 |
+| WHITE_COLOR | FFFFFF | 白色文字 |
+| QUANTITY_FORMAT | #,##0.00 | 数量表示 |
+| CURRENCY_FORMAT | #,##0 | 金額表示 |
+| COEFFICIENT_FORMAT | #,##0.#### | 係数表示 |
+| UNIT_PRICE_FORMAT | #,##0.## | 単価表示 |
+
+共通書式を設定するメソッドを設けることで、各シートにおける書式設定処理の重複を削減する。
+
+タイトルのセル結合、文字色、背景色、配置、行高などを共通化する。
+
+### 9.5 建物情報シート作成処理
+
+対象メソッド：write_building_sheet
+
+使用データ：
+
+- Worksheet
+- BuildingInfo
+- EstimateResult
+
+#### セル構成
+
+| セル・行 | 内容 |
+|---|---|
+| A1:C1 | シートタイトル |
+| 3行目 | 建物情報の見出し |
+| B4 | 建物名称 |
+| B5 | 階数 |
+| B6 | 延べ床面積 |
+| 8行目 | 各階床面積の見出し |
+| 9行目以降 | 各階床面積 |
+| 各階床面積の最終行の次行 | 合計床面積 |
+
+#### 処理手順
+
+1. タイトルおよび見出しを設定する。
+2. 建物名称、階数、延べ床面積を出力する。
+3. 各階床面積を階番号の昇順で出力する。
+4. 各階床面積の一覧の末尾に合計床面積を出力する。
+5. 数値書式、罫線および列幅を設定する。
+
+建物名称のセルは、データ型を文字列型に明示的に設定する。
+
+延べ床面積および合計床面積には、計算済みのEstimateResult.total_areaを使用する。
+
+### 9.6 数量表シート作成処理
+
+対象メソッド：write_quantity_sheet
+
+使用データ：
+
+- Worksheet
+- QuantityCoefficients
+- EstimateResult
+
+#### 列構成
+
+| 列 | 内容 |
+|---|---|
+| A | 工種 |
+| B | 数量算定係数 |
+| C | 係数の単位 |
+| D | 算定数量 |
+| E | 数量の単位 |
+
+#### 行構成
+
+| 行 | 内容 |
+|---|---|
+| 1 | シートタイトル |
+| 3 | 表見出し |
+| 4 | コンクリート |
+| 5 | 鉄筋 |
+| 6 | 型枠 |
+| 8 | 算定根拠の見出し |
+| 9～14 | 算定式および補足事項 |
+
+#### 数量データの対応
+
+| 工種 | 係数 | 数量 |
+|---|---|---|
+| コンクリート | coefficients.concrete | result.concrete_volume |
+| 鉄筋 | coefficients.rebar | result.rebar_weight |
+| 型枠 | coefficients.formwork | result.formwork_area |
+
+算定数量は再計算せず、EstimateResultから取得する。
+
+### 9.7 見積書シート作成処理
+
+対象メソッド：write_estimate_sheet
+
+使用データ：
+
+- Worksheet
+- UnitPrices
+- CostRates
+- EstimateResult
+
+#### 列構成
+
+| 列 | 内容 |
+|---|---|
+| A | 工種 |
+| B | 数量 |
+| C | 単位 |
+| D | 単価 |
+| E | 工事費 |
+
+#### 行構成
+
+| 行 | 内容 |
+|---|---|
+| 1 | シートタイトル |
+| 3 | 表見出し |
+| 4 | コンクリート工事 |
+| 5 | 鉄筋工事 |
+| 6 | 型枠工事 |
+| 8 | 直接工事費 |
+| 9 | 諸経費 |
+| 10 | 税抜金額 |
+| 11 | 消費税 |
+| 12 | 税込合計金額 |
+| 13 | 面積当たり工事費 |
+| 15～23 | 算定根拠および注意事項 |
+
+#### 金額データの対応
+
+| セル | 使用データ |
+|---|---|
+| E4 | result.concrete_cost |
+| E5 | result.rebar_cost |
+| E6 | result.formwork_cost |
+| E8 | result.direct_cost |
+| E9 | result.overhead_cost |
+| E10 | result.subtotal |
+| E11 | result.tax_amount |
+| E12 | result.total_cost |
+| E13 | result.cost_per_area |
+
+税込合計金額は、背景色および文字書式によって強調する。
+
+面積当たり工事費は直接工事費を基準とし、諸経費および消費税を含まない。
+
+### 9.8 印刷設定処理
+
+対象メソッド：configure_print_settings
+
+引数：ws（Worksheet）
+
+戻り値：None
+
+以下のプロパティを設定する。
+
+| プロパティ | 設定値 |
+|---|---|
+| page_setup.paperSize | PAPERSIZE_A4 |
+| page_setup.orientation | ORIENTATION_PORTRAIT |
+| sheet_properties.pageSetUpPr.fitToPage | True |
+| page_setup.fitToWidth | 1 |
+| page_setup.fitToHeight | 0 |
+| print_options.horizontalCentered | True |
+| page_margins.left | 0.3 |
+| page_margins.right | 0.3 |
+| page_margins.top | 0.5 |
+| page_margins.bottom | 0.5 |
+| print_area | ws.dimensions |
+| sheet_view.showGridLines | False |
+
+全シートのデータ書き込み完了後に実行する。
+
+### 9.9 Excel数値精度検証処理
+
+対象メソッド：validate_excel_precision
+
+引数：wb（Workbook）
+
+戻り値：None
+
+#### 処理手順
+
+1. Workbook内の全シートを走査する。
+2. 各シート内の全セルを走査する。
+3. bool型の値は検証対象外とする。
+4. int、float、Decimal以外の値は検証対象外とする。
+5. Decimal(str(value))によって検証用の数値を生成する。
+6. is_finiteによって有限値であることを確認する。
+7. as_tupleによって数値の桁情報を取得する。
+8. 末尾のゼロを除外し、有効桁数を算定する。
+9. 有効桁数が15桁を超える場合はValueErrorを発生させる。
+
+有限ではない数値についてもValueErrorを発生させる。
+
+エラーメッセージには、対象シート名およびセル座標を含める。
+
+本処理はExcelへの出力可否を判定するものであり、内部計算結果の丸めや変更は行わない。
+
+なお、有効桁数が15桁以内であっても、Excelの内部数値表現による誤差が完全に排除されるわけではない。
+
+### 9.10 ファイル情報取得処理
+
+対象メソッド：get_file_signature
+
+引数：file_stat（os.stat_result）
+
+戻り値：tuple[int, int, int, int, int]
+
+以下の情報を比較用のタプルとして返却する。
+
+| 属性 | 内容 |
+|---|---|
+| st_dev | デバイス識別情報 |
+| st_ino | ファイル識別情報 |
+| st_size | ファイルサイズ |
+| st_mtime_ns | 更新時刻 |
+| st_ctime_ns | 状態変更時刻等の情報 |
+
+st_ctime_nsの意味はOSによって異なる。
+
+ファイルの読み込みによるアクセス時刻の変化を変更判定に含めないため、st_atime_nsは比較対象外とする。
+
+### 9.11 安全なファイル保存処理
+
+対象メソッド：save_workbook_safely
+
+#### 引数
+
+| 引数 | 型 | 内容 |
+|---|---|---|
+| wb | Workbook | 保存対象 |
+| path | Path | 保存先 |
+| overwrite | bool | 上書き許可。初期値False |
+| expected_stat | os.stat_resultまたはNone | 上書き確認時のファイル情報。初期値None |
+
+戻り値：None
+
+#### 事前確認
+
+- 拡張子が.xlsxであること。
+- 保存先の親フォルダが存在すること。
+- 保存先がシンボリックリンクではないこと。
+- 保存先にファイル以外の対象が存在しないこと。
+- 既存ファイルが存在する場合は上書きが許可されていること。
+
+既存ファイルへの上書きが許可され、expected_statが指定されていない場合は、保存処理開始時のファイル情報を取得する。
+
+#### 保存処理
+
+1. NamedTemporaryFileを使用し、保存先と同一フォルダに一時ファイルを生成する。
+2. Workbookを一時ファイルに保存する。
+3. 上書き保存の場合は保存先のファイル情報を再確認する。
+4. 上書き確認時の情報と一致しない場合はOSErrorを発生させる。
+5. 既存ファイルを上書きする場合はos.replaceを使用する。
+6. 新規保存の場合はos.linkを使用する。
+7. finally節で一時ファイルの削除を行う。
+
+os.linkを使用することで、新規保存時に同名ファイルが存在する場合の意図しない上書きを防止する。
+
+os.replaceによる既存ファイルの置換は、一時ファイルへの保存が成功した後に実行する。
+
+#### 例外処理
+
+| 例外 | 主な発生条件 |
+|---|---|
+| ValueError | 拡張子が不正 |
+| FileNotFoundError | 保存先フォルダが存在しない |
+| FileExistsError | 上書き未許可の既存ファイルが存在 |
+| PermissionError | 書き込み権限不足、ファイル使用中等 |
+| OSError | ファイル変更検知、その他のファイル操作エラー |
+
+発生した例外は呼び出し元へ伝播させる。
+
+#### 制約事項
+
+新規保存にはハードリンクを作成できるファイルシステムが必要となる。
+
+ファイル情報の再確認と置換は一体の不可分な処理ではないため、外部処理による同時変更を完全に防止するものではない。
+
+一時ファイルの削除自体が失敗する場合については、完全な削除を保証しない。
+
+### 9.12 Excel出力統合処理
+
+対象メソッド：export
+
+#### 引数
+
+| 引数 | 型 |
+|---|---|
+| building | BuildingInfo |
+| coefficients | QuantityCoefficients |
+| prices | UnitPrices |
+| rates | CostRates |
+| result | EstimateResult |
+| path | Path |
+| overwrite | bool |
+| expected_stat | os.stat_resultまたはNone |
+
+overwriteの初期値はFalse、expected_statの初期値はNoneとする。
+
+戻り値：None
+
+#### 処理フロー
+
+1. create_workbookを実行する。
+2. write_building_sheetを実行する。
+3. write_quantity_sheetを実行する。
+4. write_estimate_sheetを実行する。
+5. 全シートにconfigure_print_settingsを実行する。
+6. validate_excel_precisionを実行する。
+7. save_workbook_safelyを実行する。
+8. finally節でWorkbookをクローズする。
+
+数値精度検証に失敗した場合は、保存処理を実行しない。
+
+処理途中で例外が発生した場合も、Workbookのクローズ処理を実行する。
+
+## 10. Excel出力機能のレイヤー間連携
+
+### 10.1 アプリケーション層との連携
+
+対象クラス：EstimateService
+
+対象メソッド：export_excel
+
+#### 引数
+
+| 引数 | 型 | 内容 |
+|---|---|---|
+| path | Path | 保存先 |
+| overwrite | bool | 上書き許可 |
+| expected_stat | os.stat_resultまたはNone | 上書き確認時のファイル情報 |
+
+overwriteの初期値はFalse、expected_statの初期値はNoneとする。
+
+戻り値：None
+
+#### 処理手順
+
+1. can_export_excelを実行する。
+2. 出力条件を満たさない場合はValueErrorを発生させる。
+3. ExcelExporterのインスタンスを生成する。
+4. 建物情報、計算条件、計算結果および保存条件を渡してexportを実行する。
+
+Excel出力の成功・失敗によって計算状態を変更しない。
+
+### 10.2 プレゼンテーション層との連携
+
+対象クラス：EstimateCLI
+
+対象メソッド：export_excel
+
+引数：なし
+
+戻り値：None
+
+#### 処理手順
+
+1. Excel出力メニューを表示する。
+2. アプリケーション層にExcel出力可否を問い合わせる。
+3. 出力できない場合は計算状態に応じたメッセージを表示し、メインメニューへ戻る。
+4. 利用者から保存先を取得する。
+5. 入力が中止された場合はメインメニューへ戻る。
+6. 保存先をPathへ変換する。
+7. 拡張子、親フォルダ、シンボリックリンクおよび保存先の種類を確認する。
+8. 既存ファイルが存在する場合はファイル情報を取得し、上書き確認を行う。
+9. 上書きが拒否された場合は出力処理を中止する。
+10. EstimateService.export_excelを実行する。
+11. 保存時の例外を捕捉した場合はエラーメッセージを表示し、保存先の再入力を可能とする。
+12. 保存に成功した場合は完了メッセージおよび保存先を表示する。
+13. メインメニューへ戻る。
+
+### 10.3 レイヤー間の責務分離
+
+| 処理 | 担当 |
+|---|---|
+| 保存先入力 | EstimateCLI |
+| 上書き確認 | EstimateCLI |
+| エラーメッセージ表示 | EstimateCLI |
+| Excel出力可否判定 | EstimateService |
+| 計算結果の管理 | EstimateService |
+| Workbook生成 | ExcelExporter |
+| セルへの書き込み | ExcelExporter |
+| 数値精度検証 | ExcelExporter |
+| 安全なファイル保存 | ExcelExporter |
+
+CLIからExcelExporterを直接呼び出さず、EstimateServiceを経由する。
+
+これにより、利用者との対話処理、計算状態管理およびファイル操作の責務を分離する。
+
+### 10.4 計算状態への影響
+
+| 操作 | 操作前の状態 | 操作後の状態 |
+|---|---|---|
+| Excel出力成功 | 計算済み | 計算済み |
+| Excel出力失敗 | 計算済み | 計算済み |
+| Excel出力中止 | 計算済み | 計算済み |
+| Excel出力要求 | 未計算 | 未計算 |
+| Excel出力要求 | 再計算待ち | 再計算待ち |
+
+Excel出力処理は計算結果を参照する処理であり、計算条件および計算結果を変更しない。
+
+### 10.5 今後の改善候補
+
+Version 1.0以降の改善候補として、以下を検討する。
+
+- Excel数値精度超過時の専用例外および案内メッセージ
+- 一時ファイル削除失敗時のエラー処理の改善
+- CLIと入力値検証処理で使用する制約値の共通化
+- CLIとExcelの表示時の丸め方式の統一
+- ファイル操作における同時変更対策の強化
+- エラーログ出力機能の追加
+
+これらの改善候補は、現時点で実装済みの機能とは区別して管理する。
