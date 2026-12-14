@@ -2,6 +2,7 @@ from openpyxl import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 import os
+import warnings
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from decimal import Decimal
@@ -13,6 +14,7 @@ from src.domain.models import (
     CostRates,
     EstimateResult
 )
+from src.exceptions import ExcelPrecisionError
 
 
 class ExcelExporter:
@@ -556,9 +558,18 @@ class ExcelExporter:
             else:
                 os.link(temp_path, path)
 
+
         finally:
             if temp_path is not None:
-                temp_path.unlink(missing_ok=True)
+                try:
+                    temp_path.unlink(missing_ok=True)
+
+                except OSError as e:
+                    warnings.warn(
+                        f"一時ファイルを削除できませんでした："
+                        f"{temp_path}（{e}）",
+                        RuntimeWarning
+                    )
 
     def export(
         self,
@@ -628,24 +639,18 @@ class ExcelExporter:
                     number = Decimal(str(value))
 
                     if not number.is_finite():
-                        raise ValueError(
-                            f"{ws.title}の{cell.coordinate}に"
-                            "有限ではない数値があります。"
+                        raise ExcelPrecisionError(
+                            f"{ws.title}の{cell.coordinate}に有限ではない数値があります。"
                         )
 
                     digits = "".join(
-                        str(digit)
-                        for digit in number.as_tuple().digits
+                        str(digit) for digit in number.as_tuple().digits
                     )
-
-                    significant_digits = len(
-                        digits.rstrip("0")
-                    )
+                    significant_digits = len(digits.rstrip("0"))
 
                     if significant_digits > 15:
-                        raise ValueError(
-                            f"{ws.title}の{cell.coordinate}が"
-                            "Excelの数値精度制限を超えています。"
+                        raise ExcelPrecisionError(
+                            f"{ws.title}の{cell.coordinate}がExcelの数値精度制限を超えています。"
                         )
 
     def get_file_signature(

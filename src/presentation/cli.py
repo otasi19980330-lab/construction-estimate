@@ -1,6 +1,7 @@
 from pathlib import Path
 import os
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from src.exceptions import ExcelPrecisionError
 
 from src.domain.validator import (
     validate_floor_count,
@@ -572,9 +573,25 @@ class EstimateCLI:
         print(f"型枠　　　　：{prices.formwork:,f} 円/㎡")
 
         print("\n【概算数量】")
-        print(f"コンクリート：{result.concrete_volume:>15,.2f} m³")
-        print(f"鉄筋　　　　：{result.rebar_weight:>15,.2f} t")
-        print(f"型枠　　　　：{result.formwork_area:>15,.2f} ㎡")
+
+        concrete_display = result.concrete_volume.quantize(
+            Decimal("0.01"),
+            rounding=ROUND_HALF_UP
+        )
+
+        rebar_display = result.rebar_weight.quantize(
+            Decimal("0.01"),
+            rounding=ROUND_HALF_UP
+        )
+
+        formwork_display = result.formwork_area.quantize(
+            Decimal("0.01"),
+            rounding=ROUND_HALF_UP
+        )
+
+        print(f"コンクリート：{concrete_display:>15,.2f} m³")
+        print(f"鉄筋　　　　：{rebar_display:>15,.2f} t")
+        print(f"型枠　　　　：{formwork_display:>15,.2f} ㎡")
 
         print("\n【概算工事費】")
         print(f"コンクリート：{result.concrete_cost:>15,.0f} 円")
@@ -645,28 +662,27 @@ class EstimateCLI:
                 print(f"保存先が不正です：{e}")
                 continue
 
-            if path.suffix.lower() != ".xlsx":
-                print("拡張子は.xlsxを指定してください。")
-                continue
-
-            if not path.parent.is_dir():
-                print("保存先フォルダが存在しません。")
-                continue
-
-            if path.is_symlink():
-                print("シンボリックリンクは保存先に指定できません。")
-                continue
-
-            if path.exists() and not path.is_file():
-                print("保存先にファイル以外が存在します。")
-                continue
-
-            overwrite = False
-            original_stat: os.stat_result | None = None
-
             try:
-                if path.exists():
+                if path.suffix.lower() != ".xlsx":
+                    print("拡張子は.xlsxを指定してください。")
+                    continue
 
+                if not path.parent.is_dir():
+                    print("保存先フォルダが存在しません。")
+                    continue
+
+                if path.is_symlink():
+                    print("シンボリックリンクは保存先に指定できません。")
+                    continue
+
+                if path.exists() and not path.is_file():
+                    print("保存先にファイル以外が存在します。")
+                    continue
+
+                overwrite = False
+                original_stat: os.stat_result | None = None
+
+                if path.exists():
                     original_stat = path.stat()
 
                     if not self.input_yes_no(
@@ -683,6 +699,12 @@ class EstimateCLI:
                     overwrite=overwrite,
                     expected_stat=original_stat
                 )
+
+            except ExcelPrecisionError as e:
+                print(f"Excel出力に失敗しました：{e}")
+                print("Excelで扱える数値精度を超えている可能性があります。")
+                print("入力値や計算条件を見直してください。")
+                return
 
             except PermissionError:
                 print(

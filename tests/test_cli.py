@@ -9,6 +9,7 @@ from contextlib import redirect_stdout
 from src.application.estimate_service import EstimateService
 from src.presentation.cli import EstimateCLI
 from src.domain.models import BuildingInfo, CalculationStatus
+from src.exceptions import ExcelPrecisionError
 
 
 class TestEstimateCLI(unittest.TestCase):
@@ -292,6 +293,90 @@ class TestEstimateCLI(unittest.TestCase):
         service.calculate()
 
         return EstimateCLI(service)
+
+
+    def test_export_excel_precision_error(self) -> None:
+        cli = self.prepare_calculated_cli()
+
+        with TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "estimate.xlsx"
+
+            with patch.object(
+                cli._service,
+                "export_excel",
+                side_effect=ExcelPrecisionError("テスト用数値精度エラー")
+            ) as mock_export:
+
+                with patch(
+                    "builtins.input",
+                    side_effect=[str(path)]
+                ) as mock_input:
+
+                    with patch("sys.stdout", new_callable=StringIO) as output:
+                        cli.export_excel()
+
+            self.assertEqual(
+                mock_export.call_count,
+                1
+            )
+
+            self.assertEqual(
+                mock_input.call_count,
+                1
+            )
+
+            self.assertIn(
+                "入力値や計算条件を見直してください。",
+                output.getvalue()
+            )
+
+            self.assertFalse(
+                path.exists()
+            )
+
+
+    def test_export_excel_path_permission_error(self) -> None:
+        cli = self.prepare_calculated_cli()
+
+        with TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "estimate.xlsx"
+
+            with patch.object(
+                Path,
+                "is_dir",
+                side_effect=PermissionError("テスト用パス確認エラー")
+            ):
+                with patch(
+                    "builtins.input",
+                    side_effect=[str(path), "cancel"]
+                ) as mock_input:
+
+                    with patch("builtins.print") as mock_print:
+                        cli.export_excel()
+
+            self.assertEqual(
+                mock_input.call_count,
+                2
+            )
+
+            mock_print.assert_any_call(
+                "保存できませんでした。"
+                "Excelファイルが開いていないか、"
+                "書き込み権限があるか確認してください。"
+            )
+
+            mock_print.assert_any_call(
+                "Excel出力を中止しました。"
+            )
+
+            self.assertFalse(
+                path.exists()
+            )
+
+            self.assertEqual(
+                cli._service.status,
+                CalculationStatus.CALCULATED
+            )
 
 if __name__ == "__main__":
     unittest.main()

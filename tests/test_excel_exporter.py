@@ -8,9 +8,9 @@ from unittest.mock import patch
 from openpyxl import load_workbook
 
 from src.application.estimate_service import EstimateService
-from src.domain.models import BuildingInfo
+from src.domain.models import BuildingInfo, CalculationStatus
 from src.infrastructure.excel_exporter import ExcelExporter
-
+from src.exceptions import ExcelPrecisionError
 
 class TestExcelExporter(unittest.TestCase):
 
@@ -521,6 +521,146 @@ class TestExcelExporter(unittest.TestCase):
 
             finally:
                 wb.close()
+
+    def test_export_precision_error(self) -> None:
+        service = EstimateService()
+
+        building = BuildingInfo(
+            name="数値精度テスト",
+            floor_areas={
+                floor: Decimal("999999.99")
+                for floor in range(1, 101)
+            }
+        )
+
+        service.set_building(building)
+
+        coefficients = service.coefficients
+        coefficients.concrete = Decimal("9999.9999")
+        service.set_coefficients(coefficients)
+
+        prices = service.prices
+        prices.concrete = Decimal("99999999.99")
+        service.set_unit_prices(prices)
+
+        result_before = service.calculate()
+
+        with TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "precision_test.xlsx"
+
+            with self.assertRaises(ExcelPrecisionError):
+                service.export_excel(path)
+
+            self.assertFalse(path.exists())
+
+            self.assertEqual(
+                service.result,
+                result_before
+            )
+
+            self.assertEqual(
+                service.status,
+                CalculationStatus.CALCULATED
+            )
+
+            # 既存ファイルがある場合
+            original_data = b"original file"
+            path.write_bytes(original_data)
+
+            with self.assertRaises(ExcelPrecisionError):
+                service.export_excel(
+                    path,
+                    overwrite=True
+                )
+
+            self.assertEqual(
+                path.read_bytes(),
+                original_data
+            )
+
+            self.assertEqual(service.result, result_before)
+            self.assertEqual(
+                service.status,
+                CalculationStatus.CALCULATED
+            )
+
+            self.assertEqual(
+                list(Path(temp_dir).iterdir()),
+                [path]
+            )
+
+
+    def test_cleanup_failure_after_success(self) -> None:
+        wb = self.exporter.create_workbook()
+
+        try:
+            with TemporaryDirectory() as temp_dir:
+                path = Path(temp_dir) / "estimate.xlsx"
+
+                with patch.object(
+                    Path,
+                    "unlink",
+                    side_effect=OSError("テスト用削除エラー")
+                ):
+                    with self.assertWarns(RuntimeWarning):
+                        self.exporter.save_workbook_safely(
+                            wb, path
+                        )
+
+                self.assertTrue(path.is_file())
+
+                saved_wb = load_workbook(path)
+
+                try:
+                    self.assertEqual(
+                        saved_wb.sheetnames,
+                        ["建物情報", "数量表", "見積書"]
+                    )
+                finally:
+                    saved_wb.close()
+
+        finally:
+            wb.close()
+
+
+    def test_cleanup_failure_preserves_original_error(self) -> None:
+        wb = self.exporter.create_workbook()
+
+        try:
+            with TemporaryDirectory() as temp_dir:
+                path = Path(temp_dir) / "estimate.xlsx"
+                original_data = b"original data"
+                path.write_bytes(original_data)
+
+                with patch.object(
+                    wb,
+                    "save",
+                    side_effect=OSError("テスト用保存エラー")
+                ):
+                    with patch.object(
+                        Path,
+                        "unlink",
+                        side_effect=OSError("テスト用削除エラー")
+                    ):
+                        with self.assertWarns(RuntimeWarning):
+                            with self.assertRaisesRegex(
+                                OSError,
+                                "テスト用保存エラー"
+                            ):
+                                self.exporter.save_workbook_safely(
+                                    wb,
+                                    path,
+                                    overwrite=True
+                                )
+
+                self.assertEqual(
+                    path.read_bytes(),
+                    original_data
+                )
+
+        finally:
+            wb.close()
+
 
 if __name__ == "__main__":
     unittest.main()
